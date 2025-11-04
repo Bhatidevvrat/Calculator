@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Calculator</title>
+  <style>
+    :root{
+      --bg:#0f1724; --panel:#071026; --muted:#9aa4b2; --accent:#06b6d4; --btn:#0b1220;
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg,#071028,#041028);color:#e6eef6;padding:24px}
+    .calc{width:100%;max-width:380px;background:linear-gradient(180deg,var(--panel),#04101a);border-radius:14px;padding:18px;box-shadow:0 10px 30px rgba(2,6,23,0.6)}
+    .display{background:rgba(255,255,255,0.02);padding:14px;border-radius:10px;text-align:right;min-height:72px;display:flex;flex-direction:column;justify-content:center}
+    .expr{color:var(--muted);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .out{font-size:32px;font-weight:700}
+    .keys{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}
+    button{padding:14px;border-radius:10px;border:none;background:var(--btn);color:inherit;font-size:16px;cursor:pointer}
+    button.op{background:rgba(255,255,255,0.04)}
+    button.equal{grid-column:span 2;background:var(--accent);color:#042a2f;font-weight:700}
+    button.wide{grid-column:span 2}
+    .small{font-size:13px;color:var(--muted)}
+    @media (max-width:400px){.out{font-size:26px}.display{min-height:62px}}
+  </style>
+</head>
+<body>
+  <main class="calc" role="application" aria-label="Calculator">
+    <div class="display" aria-live="polite">
+      <div id="expr" class="expr" aria-hidden="true">&nbsp;</div>
+      <div id="out" class="out">0</div>
+    </div>
+
+    <div class="keys" role="group" aria-label="Calculator keypad">
+      <button id="clear">C</button>
+      <button id="back">⌫</button>
+      <button id="pct">%</button>
+      <button class="op" data-op="/">÷</button>
+
+      <button data-num="7">7</button>
+      <button data-num="8">8</button>
+      <button data-num="9">9</button>
+      <button class="op" data-op="*">×</button>
+
+      <button data-num="4">4</button>
+      <button data-num="5">5</button>
+      <button data-num="6">6</button>
+      <button class="op" data-op="-">−</button>
+
+      <button data-num="1">1</button>
+      <button data-num="2">2</button>
+      <button data-num="3">3</button>
+      <button class="op" data-op="+">+</button>
+
+      <button class="wide" data-num="0">0</button>
+      <button id="dot">.</button>
+      <button id="equals" class="equal">=</button>
+    </div>
+
+    <p class="small" style="margin-top:12px">Tip: you can also use your keyboard (numbers, + - * /, Enter, Backspace).</p>
+  </main>
+
+  <script>
+    // Simple calculator (safe evaluation, keyboard-friendly)
+    const exprEl = document.getElementById('expr');
+    const outEl = document.getElementById('out');
+
+    let expression = '';
+    let lastWasEqual = false;
+
+    function updateDisplay(){
+      exprEl.textContent = expression || '\u00A0';
+      try{
+        const val = evaluateExpression(expression);
+        outEl.textContent = (val === '' || val === null) ? '0' : String(val);
+      }catch(e){
+        outEl.textContent = 'Error';
+      }
+    }
+
+    function pushInput(token){
+      if(lastWasEqual && /[0-9.]/.test(token)){
+        expression = token; // start new
+      } else {
+        expression += token;
+      }
+      lastWasEqual = false;
+      updateDisplay();
+    }
+
+    function clearAll(){ expression = ''; lastWasEqual = false; updateDisplay(); }
+    function backspace(){ expression = expression.slice(0, -1); updateDisplay(); }
+
+    function percent(){
+      if(expression.trim() === '') return;
+      // convert last number to percentage
+      expression = expression.replace(/(\d*\.?\d+)$/,'m');
+      const m = expression.match(/(.*)m$/);
+      if(m){
+        const prefix = m[1];
+        const num = prefix.match(/(\d*\.?\d+)$/);
+        if(num){
+          const value = Number(num[0]) / 100;
+          expression = prefix.replace(/(\d*\.?\d+)$/,'') + String(value);
+        } else {
+          expression = expression.replace(/m$/,'');
+        }
+      }
+      updateDisplay();
+    }
+
+    function evaluateExpression(exp){
+      if(!exp || exp.trim() === '') return '';
+      // sanitize: allow digits, basic operators, parentheses, dot, spaces
+      if(/[^0-9+\-*/().%\s]/.test(exp)) throw new Error('Invalid chars');
+      // replace unicode minus/divide/multiply with JS equivalents if present
+      const safe = exp.replace(/×/g,'*').replace(/÷/g,'/').replace(/−/g,'-');
+      // handle percent signs (convert 'num%' to '(num/100)')
+      const transformed = safe.replace(/(\d+\.?\d*)%/g,'($1/100)');
+      // evaluate using Function (safer than eval) — still restricts to math
+      // Prevent accidental long-running or malicious code by not allowing letters
+      // eslint-disable-next-line no-new-func
+      const result = Function('return (' + transformed + ')')();
+      if(result === Infinity || result === -Infinity || Number.isNaN(result)) throw new Error('Math error');
+      const rounded = Math.round((result + Number.EPSILON) * 1e12) / 1e12; // trim floating noise
+      return rounded;
+    }
+
+    // Click handlers
+    document.querySelectorAll('[data-num]').forEach(btn => btn.addEventListener('click', () => pushInput(btn.dataset.num)));
+    document.querySelectorAll('[data-op]').forEach(btn => btn.addEventListener('click', () => {
+      // Prevent two operators in a row
+      if(expression === '' && btn.dataset.op === '-') { pushInput('-'); return }
+      if(/[+\-*/]$/.test(expression)){
+        expression = expression.slice(0, -1) + btn.dataset.op;
+      } else {
+        expression += btn.dataset.op;
+      }
+      lastWasEqual = false;
+      updateDisplay();
+    }));
+
+    document.getElementById('dot').addEventListener('click', () => {
+      // prevent multiple dots in the current number
+      const m = expression.match(/(\d*\.?\d*)$/);
+      if(m && m[0].includes('.')) return;
+      pushInput('.');
+    });
+
+    document.getElementById('clear').addEventListener('click', clearAll);
+    document.getElementById('back').addEventListener('click', backspace);
+    document.getElementById('pct').addEventListener('click', percent);
+
+    document.getElementById('equals').addEventListener('click', () => {
+      try{
+        const val = evaluateExpression(expression);
+        expression = String(val);
+        lastWasEqual = true;
+        updateDisplay();
+      }catch(err){ outEl.textContent = 'Error' }
+    });
+
+    // Keyboard support
+    window.addEventListener('keydown', (e) => {
+      if((e.key >= '0' && e.key <= '9') || ['+','-','*','/','(',')','.'].includes(e.key)){
+        e.preventDefault(); pushInput(e.key);
+      } else if(e.key === 'Enter'){
+        e.preventDefault(); document.getElementById('equals').click();
+      } else if(e.key === 'Backspace'){
+        e.preventDefault(); backspace();
+      } else if(e.key === 'Escape'){
+        e.preventDefault(); clearAll();
+      } else if(e.key === '%'){
+        e.preventDefault(); percent();
+      }
+    });
+
+    // initialize
+    updateDisplay();
+  </script>
+</body>
+</html>
